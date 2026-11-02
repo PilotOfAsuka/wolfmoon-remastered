@@ -31,8 +31,20 @@ body {
 	touch-action: none;
 }
 
+#game-frame {
+	position: fixed;
+	left: 50%;
+	top: 0;
+	transform: translateX(-50%);
+	width: min(100vw, calc(var(--wm-height, 100dvh) / 2));
+	height: var(--wm-height, 100dvh);
+	background: #080e10;
+}
+
 #canvas {
 	display: block;
+	width: 100%;
+	height: 100%;
 }
 
 #canvas:focus {
@@ -108,6 +120,7 @@ body {
 
 	</head>
 	<body>
+		<main id="game-frame">
 		<canvas id="canvas">
 			Для игры нужен браузер с поддержкой canvas.
 		</canvas>
@@ -122,11 +135,34 @@ body {
 <progress id="status-progress" style="accent-color:#bbc69d"></progress>
 			<div id="status-notice"></div>
 		</div>
+		</main>
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":12820884,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":12830988,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
+const frame = document.getElementById('game-frame');
+const canvas = document.getElementById('canvas');
+function sizePortraitFrame() {
+	const height = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+	document.documentElement.style.setProperty('--wm-height', height + 'px');
+	const rect = frame.getBoundingClientRect();
+	const ratio = window.devicePixelRatio || 1;
+	const width = Math.round(rect.width * ratio);
+	const pixels = Math.round(rect.height * ratio);
+	if (canvas.width !== width) canvas.width = width;
+	if (canvas.height !== pixels) canvas.height = pixels;
+}
+window.wolfMoonSafeInset = function (edge) {
+	const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wm-safe-' + edge)) || 0;
+	const rect = frame.getBoundingClientRect();
+	const height = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+	const gaps = {left: rect.left, right: window.innerWidth - rect.right, top: rect.top, bottom: height - rect.bottom};
+	return Math.max(0, value - gaps[edge]);
+};
+sizePortraitFrame();
+window.addEventListener('resize', sizePortraitFrame);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', sizePortraitFrame);
 const engine = new Engine({...GODOT_CONFIG, onProgress: function (current, total) {
 	const progress = document.getElementById('status-progress');
 	if (current > 0 && total > 0) {
@@ -222,7 +258,7 @@ const engine = new Engine({...GODOT_CONFIG, onProgress: function (current, total
 		setStatusMode('progress');
 		const pack = GODOT_CONFIG.executable + '.pck';
 		// Keep the runtime filename stable while fetching this exported revision.
-		const revision = 'inventory-rain-1-' + GODOT_CONFIG.fileSizes[pack];
+		const revision = 'portrait-shared-ui-3-' + GODOT_CONFIG.fileSizes[pack];
 		Promise.all([
 			engine.init(GODOT_CONFIG.executable),
 			engine.preloadFile(pack + '?v=' + revision, pack),
