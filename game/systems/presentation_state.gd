@@ -55,6 +55,7 @@ func collect() -> Dictionary:
 	if graphics!=null:
 		state.render_commands=graphics.data.commands
 		state.render_revision=graphics.data.revision
+		state.classic_background=graphics.data.surface
 	var overlay: MidpGraphics=vm.native.screen.data
 	state.overlay_commands=overlay.commands
 	state.overlay_revision=overlay.revision
@@ -102,6 +103,11 @@ func collect() -> Dictionary:
 	# is 69, outside h.b's item icons. Keep it as a fixed action beside the scroll.
 	state.rest_slot=int(vm.get_static("i","p","B"))
 	state.rest_available=rest_available(state)
+	var availability: WolfItemAvailability=WolfItemAvailability.new(vm,state)
+	state.action_available=state.rest_available if int(state.selected)==int(state.rest_slot) else false
+	for item: Dictionary in state.inventory:
+		item.available=availability.can_use(int(item.id),int(item.count))
+		if int(item.slot)==int(state.selected):state.action_available=item.available
 	var it: Array=array("i","w","[B");var ix: Array=array("i","x","[B");var iy: Array=array("i","y","[B");var ist: Array=array("i","z","[B")
 	for n: int in it.size(): state.items.append({"type":it[n],"x":ix[n],"y":iy[n],"status":ist[n]})
 	return state

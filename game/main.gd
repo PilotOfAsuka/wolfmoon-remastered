@@ -18,6 +18,7 @@ var header_title: Label
 var page_margin: MarginContainer
 var modern_container: SubViewportContainer
 var modern_world: WolfRemasteredWorld
+var classic_world: WolfClassicWorld
 var modern_ui: WolfRemasteredUI
 var presentation: WolfPresentationState
 var blend: float=0.0
@@ -30,10 +31,13 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		configure_web_scale()
 		get_window().size_changed.connect(configure_web_scale)
+	elif OS.has_feature("android"):
+		configure_android_scale()
+		get_window().size_changed.connect(configure_android_scale)
 	audio = WolfAudioManager.new()
 	add_child(audio)
 	game = WolfGameManager.new(audio)
-	game.vm.max_slice = 12000
+	game.vm.max_slice = 45000
 	snapshot = WolfSnapshot.new()
 	build_ui()
 	build_modern()
@@ -41,19 +45,50 @@ func _ready() -> void:
 	resized.connect(layout_screen)
 	call_deferred("layout_screen")
 	if OS.has_feature("web"):call_deferred("configure_web_scale")
+	elif OS.has_feature("android"):call_deferred("configure_android_scale")
+
+func configure_android_scale() -> void:
+	var window: Window=get_window()
+	var pixels: Vector2i=window.size
+	if pixels.x<=0 or pixels.y<=0:return
+	# A fixed portrait width keeps touch targets consistent across phone densities.
+	var density: float=float(pixels.x)/360.0
+	window.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	var logical_size: Vector2i=Vector2i(Vector2(pixels)/density)
+	if window.content_scale_size!=logical_size:window.content_scale_size=logical_size
+	if modern_ui!=null:
+		var area: Rect2i=DisplayServer.get_display_safe_area()
+		area.position-=DisplayServer.window_get_position()
+		area=area.intersection(Rect2i(Vector2i.ZERO,pixels))
+		modern_ui.safe_insets=Vector4(area.position.x,area.position.y,pixels.x-area.end.x,pixels.y-area.end.y)/density/maxf(1.0,modern_ui.scale.x) if area.has_area() else Vector4.ZERO
+		layout_screen()
+
+func _notification(what: int) -> void:
+	if what!=NOTIFICATION_WM_GO_BACK_REQUEST or not OS.has_feature("android") or game==null:return
+	if modern_ui!=null and modern_ui.inventory_open:
+		modern_ui.close_inventory();return
+	if modern_ui!=null and modern_ui.quick_menu!=null and modern_ui.quick_menu.visible:
+		modern_ui.quick_menu.hide();return
+	if keypad!=null and keypad.visible:
+		keypad.hide();return
+	var screen: String=game.screen_type()
+	var raw: int=-7 if screen in ["j","d"] else (53 if screen=="b" else (51 if int(game.vm.get_static("i","h","Z"))!=0 else -6))
+	game.key(raw)
 
 func configure_web_scale() -> void:
-	var css_width: int=int(JavaScriptBridge.eval("window.innerWidth"))
-	var css_height: int=int(JavaScriptBridge.eval("window.visualViewport ? window.visualViewport.height : window.innerHeight"))
-	var target: Vector2i=Vector2i(css_width,css_height)
+	var css_width: float=float(JavaScriptBridge.eval("document.getElementById('canvas').getBoundingClientRect().width"))
+	var css_height: float=float(JavaScriptBridge.eval("document.getElementById('canvas').getBoundingClientRect().height"))
+	if css_width<=0 or css_height<=0:return
+	var density: float=css_width/360.0
+	var target: Vector2i=Vector2i(360,roundi(css_height/density))
 	if modern_ui!=null:
 		var insets: Array=[]
 		for edge: String in ["left","top","right","bottom"]:
-			insets.append(float(JavaScriptBridge.eval("parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wm-safe-%s')) || 0"%edge)))
-		modern_ui.safe_insets=Vector4(insets[0],insets[1],insets[2],insets[3])/maxf(1,modern_ui.scale.x)
-	if get_window().content_scale_size==target:return
+			insets.append(float(JavaScriptBridge.eval("window.wolfMoonSafeInset ? window.wolfMoonSafeInset('%s') : 0"%edge)))
+		modern_ui.safe_insets=Vector4(insets[0],insets[1],insets[2],insets[3])/density/maxf(1,modern_ui.scale.x)
 	get_window().content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
-	get_window().content_scale_size=target
+	if get_window().content_scale_size!=target:get_window().content_scale_size=target
+	if modern_ui!=null:layout_screen()
 
 func button(parent: Node,text: String,action: Callable) -> Button:
 	var b: Button = Button.new()
@@ -204,6 +239,7 @@ func build_modern() -> void:
 	viewport.size=Vector2i(1440,810)
 	viewport.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
 	viewport.handle_input_locally=false;modern_container.add_child(viewport)
+	classic_world=WolfClassicWorld.new();viewport.add_child(classic_world)
 	modern_world=WolfRemasteredWorld.new();viewport.add_child(modern_world)
 	classic_backdrop=ColorRect.new();classic_backdrop.color=Color.BLACK
 	classic_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);classic_backdrop.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -220,7 +256,9 @@ func build_modern() -> void:
 			game.vm.launch("j","e(I)V",screen,[index])
 			game.key(-4 if variant else -6)
 	)
-	modern_container.visible=false;modern_ui.visible=false
+	page_margin.hide();classic_backdrop.hide()
+	modern_container.show();modern_ui.show();modern_world.modulate.a=0.0
+	modern_ui.set_render_mode(false)
 
 func show_keypad() -> void:
 	keypad.popup_centered(Vector2i(280,260))
@@ -233,25 +271,20 @@ func toggle_mode() -> void:
 	display.material = null
 	display.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	if transition!=null and transition.is_running():transition.kill()
-	page_margin.visible=true;classic_backdrop.visible=true
+	page_margin.hide();classic_backdrop.hide()
 	modern_container.visible=true;modern_ui.visible=true
 	game.vm.max_slice=45000
 	transition=create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	transition.tween_method(apply_blend,blend,1.0 if remastered else 0.0,0.4)
-	transition.finished.connect(func() -> void:
-		page_margin.visible=not remastered;classic_backdrop.visible=not remastered
-		modern_container.visible=remastered;modern_ui.visible=remastered
-	)
 	layout_screen()
 
 func apply_blend(value: float) -> void:
 	blend=value
-	page_margin.modulate.a=1.0-value;classic_backdrop.color.a=1.0-value
-	modern_container.modulate.a=value;modern_ui.modulate.a=value
+	classic_world.modulate.a=1.0-value;modern_world.modulate.a=value
 
 func _process(delta: float) -> void:
 	if game==null: return
-	if not (remastered and modern_ui!=null and modern_ui.inventory_open):
+	if not (modern_ui!=null and modern_ui.inventory_open):
 		time_accumulator += delta*1000.0
 		var elapsed: int = mini(500,int(time_accumulator))
 		time_accumulator -= elapsed
@@ -259,13 +292,15 @@ func _process(delta: float) -> void:
 	if game.platform.exit_requested: get_tree().quit(); return
 	if transcript!=null: transcript.text = game.platform.screen.data.transcript()
 	if not game.vm.errors.is_empty():status_key="core_error"
-	if remastered or (transition!=null and transition.is_running()):
+	if modern_ui!=null:
 		var state: Dictionary=presentation.collect()
 		modern_ui.update_state(state)
 		modern_container.offset_bottom=-modern_ui.hud_reserve*modern_ui.scale.y if modern_ui.hud.visible else 0
 		state.ui_scale=modern_ui.scale.y
 		state.ui_top_reserve=modern_ui.top_reserve
-		modern_world.synchronize(state,delta)
+		var switching: bool=transition!=null and transition.is_running()
+		if remastered or switching:modern_world.synchronize(state,delta)
+		if not remastered or switching:classic_world.synchronize(state,delta)
 		status.text=localized_status()
 		modern_ui.message.text=status.text
 

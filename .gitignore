@@ -8,4 +8,6 @@ __pycache__/
 # Local original archive and reverse-engineering outputs are never published.
 research/
 *.jar
+*.keystore
+*.jks
 docs/USER_REQUEST_RU.md

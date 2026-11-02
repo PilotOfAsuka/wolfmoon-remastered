@@ -19,6 +19,8 @@ var item_previous: Button
 var item_next: Button
 var active_name: Label
 var active_count: Label
+var active_badge: TextureRect
+var active_available: bool=false
 var inventory_button: Button
 var inventory_open: bool=false
 var inventory_items: Array=[]
@@ -61,7 +63,6 @@ var stats: Control
 var nav_pad: GridContainer
 var nav_inline: HBoxContainer
 var action_button: Button
-var touch_hint: Label
 var inventory_caption: Label
 var veil: ColorRect
 var quick_menu: PopupPanel
@@ -162,6 +163,8 @@ func _ready() -> void:
 	active_count=text_label(active_item,"",15);active_count.mouse_filter=Control.MOUSE_FILTER_IGNORE;active_count.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	active_count.offset_left=-34;active_count.offset_top=-25;active_count.offset_right=-7;active_count.offset_bottom=-5;active_count.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	active_count.add_theme_color_override("font_outline_color",Color.BLACK);active_count.add_theme_constant_override("outline_size",4)
+	active_badge=TextureRect.new();active_badge.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	active_badge.position=Vector2(5,5);active_badge.size=Vector2(18,18);active_badge.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;active_item.add_child(active_badge)
 	rest_button=icon_button(hud_body,"sleep",func() -> void:rest_requested.emit());rest_button.add_theme_font_size_override("font_size",12)
 	rest_button.vertical_icon_alignment=VERTICAL_ALIGNMENT_TOP
 	nav_pad=GridContainer.new();nav_pad.columns=3;nav_pad.add_theme_constant_override("h_separation",4);nav_pad.add_theme_constant_override("v_separation",4);hud_body.add_child(nav_pad)
@@ -174,7 +177,6 @@ func _ready() -> void:
 	action_button=icon_button(hud_body,"action",func() -> void:keypad_input.emit(-5));action_button.vertical_icon_alignment=VERTICAL_ALIGNMENT_TOP
 	action_button.action_mode=BaseButton.ACTION_MODE_BUTTON_PRESS;action_button.add_theme_font_size_override("font_size",13)
 	action_button.add_theme_stylebox_override("normal",frame("button_selected",8))
-	touch_hint=text_label(hud_body,"",12);touch_hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;touch_hint.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;touch_hint.add_theme_color_override("font_color",Color("99a68c"))
 
 	map_frame=PanelContainer.new();map_frame.add_theme_stylebox_override("panel",frame("panel",6));map_frame.mouse_filter=Control.MOUSE_FILTER_STOP;add_child(map_frame)
 	map_frame.gui_input.connect(func(event: InputEvent) -> void:
@@ -196,7 +198,6 @@ func _ready() -> void:
 
 func set_render_mode(active: bool) -> void:
 	remastered_mode=active
-	if not active and inventory_open:close_inventory()
 	if original_button==null:return
 	var caption: String="Remastered" if active else "Classic"
 	if original_button.text!=caption:
@@ -231,7 +232,7 @@ func build_inventory_panel() -> void:
 	bag_grid.add_theme_constant_override("h_separation",8);bag_grid.add_theme_constant_override("v_separation",8);bag_scroll.add_child(bag_grid)
 
 func show_inventory() -> void:
-	if not world_ready or screen!="i" or not remastered_mode:return
+	if not world_ready or screen!="i":return
 	if inventory_open:close_inventory();return
 	inventory_open=true;quick_menu.hide();bag_shade.show();bag_panel.show()
 	bag_scroll.scroll_vertical=0;refresh_inventory_grid();layout()
@@ -242,7 +243,7 @@ func close_inventory() -> void:
 	if bag_panel!=null:bag_panel.hide();bag_shade.hide()
 
 func _input(event: InputEvent) -> void:
-	if not remastered_mode or not is_visible_in_tree():return
+	if not is_visible_in_tree():return
 	if event is InputEventKey and event.pressed:
 		var key: int=event.physical_keycode
 		if inventory_open:
@@ -264,7 +265,7 @@ func cycle_item(direction: int) -> void:
 
 func refresh_active_item() -> void:
 	active_item.icon=load("res://assets/ui/sleep.svg" if selected_slot==selected_rest_slot else "res://assets/ui/inventory.svg")
-	active_name.text=t("Отдых","Rest") if selected_slot==selected_rest_slot else t("Выбери предмет","Choose an item")
+	active_name.text=t("Отдых","Rest") if selected_slot==selected_rest_slot else ""
 	active_count.text=""
 	for item: Dictionary in inventory_items:
 		if int(item.slot)!=selected_slot:continue
@@ -272,6 +273,11 @@ func refresh_active_item() -> void:
 		active_name.text=str(item.name);active_count.text=str(item.count) if int(item.count)>1 else ""
 		break
 	var can_cycle: bool=inventory_items.size()>1 or (inventory_items.size()==1 and int(inventory_items[0].slot)!=selected_slot)
+	active_badge.texture=load("res://assets/ui/item_ready.svg" if active_available else "res://assets/ui/item_unavailable.svg")
+	active_badge.visible=not active_name.text.is_empty()
+	var tint: Color=Color.WHITE if active_available else Color("78837b")
+	for color: String in ["icon_normal_color","icon_hover_color","icon_pressed_color"]:active_item.add_theme_color_override(color,tint)
+	active_item.add_theme_stylebox_override("normal",frame("button_selected" if active_available else "button",5))
 	item_previous.disabled=not can_cycle;item_next.disabled=not can_cycle
 	active_name.tooltip_text=active_name.text
 
@@ -294,6 +300,11 @@ func refresh_inventory_grid() -> void:
 		var icon: TextureRect=TextureRect.new();icon.texture=load("res://assets/sprites/%03d.png"%int(item.sprite))
 		icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.size_flags_vertical=Control.SIZE_EXPAND_FILL;icon.custom_minimum_size.y=46;icon.mouse_filter=Control.MOUSE_FILTER_IGNORE;content.add_child(icon)
+		var available: bool=item.get("available",false)
+		icon.modulate=Color.WHITE if available else Color("78837b")
+		var badge: TextureRect=TextureRect.new();badge.texture=load("res://assets/ui/item_ready.svg" if available else "res://assets/ui/item_unavailable.svg")
+		badge.position=Vector2(6,6);badge.size=Vector2(16,16);badge.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;badge.mouse_filter=Control.MOUSE_FILTER_IGNORE;b.add_child(badge)
+		b.tooltip_text=str(item.name)+t(" · Можно использовать"," · Ready to use") if available else str(item.name)+t(" · Сейчас недоступно"," · Unavailable right now")
 		var name: Label=text_label(content,str(item.name),13);name.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		name.max_lines_visible=2;name.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;name.custom_minimum_size.y=34;name.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		if int(item.count)>1:
@@ -324,8 +335,8 @@ func layout() -> void:
 	var left: float=safe_insets.x;var right: float=safe_insets.z;var bottom: float=safe_insets.w
 	var width: float=size.x-left-right;var margin: float=8 if compact else 18
 	top_row.add_theme_constant_override("separation",4 if compact else 6)
-	top_reserve=safe_insets.y+(64 if compact else 78)
-	place(top,left+margin,safe_insets.y+6,width-margin*2,54 if compact else 62)
+	top_reserve=safe_insets.y+(76 if portrait else (64 if compact else 78))
+	place(top,left+margin,safe_insets.y+6,width-margin*2,64 if portrait else (54 if compact else 62))
 	title.text="WM" if portrait else "W O L F   M O O N"
 	title.add_theme_font_size_override("font_size",17 if compact else 21)
 	var framed: bool=not main_menu and world_ready
@@ -334,7 +345,16 @@ func layout() -> void:
 	for index: int in game_buttons.size():game_buttons[index].visible=index==2 or (world_ready and not main_menu and (not compact or index<3))
 	inventory_button.visible=world_ready and not main_menu
 	var narrow_top: bool=width<360
-	if compact:
+	if portrait:
+		var toolbar_side: float=48 if width>=350 else 42
+		for button: Button in game_buttons:
+			button.custom_minimum_size=Vector2(toolbar_side,52)
+			button.add_theme_constant_override("icon_max_width",30)
+		inventory_button.custom_minimum_size=Vector2(toolbar_side,52)
+		inventory_button.add_theme_constant_override("icon_max_width",30)
+		original_button.add_theme_font_size_override("font_size",11 if narrow_top else 12)
+		original_button.add_theme_constant_override("icon_max_width",16)
+	elif compact:
 		for button: Button in game_buttons:button.custom_minimum_size=Vector2(40 if narrow_top else 44,44)
 		inventory_button.custom_minimum_size=Vector2(40 if narrow_top else 44,44)
 		original_button.add_theme_font_size_override("font_size",11 if narrow_top else 12)
@@ -344,11 +364,11 @@ func layout() -> void:
 		inventory_button.custom_minimum_size=Vector2(46,46)
 		original_button.add_theme_font_size_override("font_size",14);original_button.add_theme_constant_override("icon_max_width",22)
 	original_button.custom_minimum_size=Vector2((102 if narrow_top else 112) if compact else 132,44)
-	title.visible=not main_menu and ((portrait and width>=390) or (not portrait and width>=760))
+	title.visible=not main_menu and not portrait and width>=760
 	if compact and not portrait and width<700:
 		var toolbar_width: float=minf(width-margin*2,342)
 		place(top,size.x-right-margin-toolbar_width,safe_insets.y+6,toolbar_width,54)
-	hud_reserve=(226 if portrait else (116 if compact else 126))+bottom
+	hud_reserve=(276 if portrait else (116 if compact else 126))+bottom
 	place(hud,left,size.y-hud_reserve,width,hud_reserve)
 	var w: float=width;var padding: float=12
 	var stats_width: float=w-24 if portrait else (w-306 if compact else 174)
@@ -360,9 +380,13 @@ func layout() -> void:
 		stamina_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	if compact:stamina_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	if portrait:
-		place(active_pack,12,44,w-88,76);place(rest_button,w-68,48,56,62)
-		place(nav_pad,12,124,146,96);place(action_button,w-108,132,96,80)
-		place(touch_hint,164,124,w-278,96)
+		place(active_pack,12,48,w-100,80);place(rest_button,w-76,48,64,68)
+		var step_size: float=64 if w>=350 else 56
+		nav_pad.add_theme_constant_override("h_separation",6);nav_pad.add_theme_constant_override("v_separation",6)
+		for child: Control in nav_pad.get_children():child.custom_minimum_size=Vector2.ONE*step_size
+		place(nav_pad,12,132,step_size*3+12,step_size*2+6)
+		var action_width: float=112 if w>=350 else 96
+		place(action_button,w-12-action_width,140,action_width,112)
 	elif compact:
 		var inv_width: float=w-378
 		place(active_pack,12,44,inv_width,68);place(rest_button,24+inv_width,44,56,62)
@@ -372,17 +396,29 @@ func layout() -> void:
 		var active_width: float=minf(280,right_pack-220)
 		place(active_pack,204+(right_pack-220-active_width)/2,32,active_width,84);place(rest_button,right_pack,32,64,78)
 		place(nav_inline,right_pack+76,48,196,52);place(action_button,w-98,25,82,86)
-	nav_pad.visible=portrait;nav_inline.visible=not portrait;touch_hint.visible=portrait and w>=370
+	for button: Button in movement_buttons:
+		button.custom_minimum_size=Vector2.ONE*((64 if w>=350 else 56) if portrait else 46)
+		button.add_theme_constant_override("icon_max_width",38 if portrait else 28)
+	action_button.add_theme_constant_override("icon_max_width",46 if portrait else 28)
+	action_button.add_theme_font_size_override("font_size",16 if portrait else 13)
+	rest_button.add_theme_constant_override("icon_max_width",32 if portrait else 28)
+	rest_button.add_theme_font_size_override("font_size",14 if portrait else 12)
+	active_name.add_theme_font_size_override("font_size",14 if portrait else 12)
+	active_count.add_theme_font_size_override("font_size",18 if portrait else 15)
+	nav_pad.visible=portrait;nav_inline.visible=not portrait
 	inventory_caption.visible=not compact;inventory_caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;place(inventory_caption,active_pack.position.x,10,active_pack.size.x,20)
-	var icon_width: float=64 if compact else 80
-	var icon_height: float=54 if portrait else (48 if compact else 64)
+	var icon_width: float=80 if portrait else (64 if compact else 80)
+	var icon_height: float=60 if portrait else (48 if compact else 64)
+	var selector_width: float=56 if portrait else 40
+	var selector_height: float=56 if portrait else 44
 	var center: float=active_pack.size.x/2
 	active_item.custom_minimum_size=Vector2(icon_width,icon_height)
-	item_previous.custom_minimum_size=Vector2(40,44);item_next.custom_minimum_size=Vector2(40,44)
+	item_previous.custom_minimum_size=Vector2(selector_width,selector_height);item_next.custom_minimum_size=Vector2(selector_width,selector_height)
 	place(active_item,center-icon_width/2,0,icon_width,icon_height)
-	place(item_previous,center-icon_width/2-46,4,40,44);place(item_next,center+icon_width/2+6,4,40,44)
+	place(item_previous,center-icon_width/2-selector_width-8,2,selector_width,selector_height);place(item_next,center+icon_width/2+8,2,selector_width,selector_height)
 	place(active_name,0,icon_height+2,active_pack.size.x,18)
-	active_item.add_theme_constant_override("icon_max_width",44 if compact else 58)
+	active_item.add_theme_constant_override("icon_max_width",52 if portrait else (44 if compact else 58))
+	item_previous.add_theme_constant_override("icon_max_width",32 if portrait else 28);item_next.add_theme_constant_override("icon_max_width",32 if portrait else 28)
 	var map_size: float=68 if compact else 88
 	place(map_frame,size.x-right-map_size-margin,top_reserve+6,map_size,map_size)
 	place(message,left+margin,top_reserve+6,maxf(0,width-map_size-30),32)
@@ -416,13 +452,12 @@ func update_state(state: Dictionary) -> void:
 		game_buttons[n].tooltip_text=tips[n];game_buttons[n].disabled=screen!="i" and n!=2
 	inventory_button.tooltip_text=t("Инвентарь · I","Inventory · I");inventory_button.disabled=screen!="i"
 	item_previous.tooltip_text=t("Предыдущий предмет","Previous item");item_next.tooltip_text=t("Следующий предмет","Next item")
-	active_item.tooltip_text=t("Активный предмет. Открыть инвентарь · I","Active item. Open inventory · I")
+	active_item.tooltip_text=(t("Можно использовать","Ready to use") if state.get("action_available",false) else t("Сейчас недоступно","Unavailable right now"))+t(" · Инвентарь · I"," · Inventory · I")
 	for b: Button in movement_buttons:
 		b.tooltip_text={-1:t("Вперёд","Move forward"),-2:t("Развернуться","Turn around"),-3:t("Поворот влево","Turn left"),-4:t("Поворот вправо","Turn right")}[int(b.get_meta("raw"))]
 	action_button.text=t("Действие","Action");action_button.tooltip_text=t("Использовать предмет · Enter","Use selected item · Enter")
 	rest_button.text=t("Спать","Rest");rest_button.disabled=screen!="i" or not state.get("rest_available",false)
 	rest_button.tooltip_text=t("Отдохнуть и сохранить игру · R","Rest and save the game · R") if not rest_button.disabled else t("Сейчас здесь нельзя спать","You cannot rest here right now")
-	touch_hint.text=t("Выбери предмет\nи нажми действие","Choose an item\nand tap Action")
 	inventory_caption.text=t("А К Т И В Н Ы Й   П Р Е Д М Е Т","A C T I V E   I T E M")
 	footer.text=t("WASD — движение    Enter — действие    M — карта    J — журнал    I — инвентарь","WASD — move    Enter — act    M — map    J — journal    I — inventory")
 	if state.has("map_image"):
@@ -433,7 +468,8 @@ func update_state(state: Dictionary) -> void:
 		rest_button.add_theme_stylebox_override("normal",frame("button_selected" if int(state.selected)==int(state.get("rest_slot",-1)) else "button",8))
 		clock_label.text="%s %d · %02d:00"%[t("День","Day"),int(state.day)+1,int(state.hour)]
 		stamina.value=state.stamina;stamina_label.text=t("Силы ","Stamina ")+"%d / 100"%int(state.stamina)
-		var inventory_key: String=JSON.stringify([state.inventory,state.selected])
+		var inventory_key: String=JSON.stringify([state.inventory,state.selected,state.get("action_available",false)])
+		active_available=state.get("action_available",false)
 		if inventory_key!=previous_inventory:
 			needs_layout=true
 			previous_inventory=inventory_key
